@@ -52,6 +52,19 @@ input[type=search],input[type=password],input[type=text]{width:100%;padding:10px
 .done{opacity:.55;text-decoration:line-through}
 a{color:var(--acc)}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+input[type=date]{padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+textarea{width:100%;min-height:120px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.sheetbg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--card);width:100%;max-width:560px;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-height:88vh;overflow:auto}
+.sheet h3{margin:0 0 10px;font-size:16px}
+.act{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.btn.sm{padding:5px 10px;font-size:12.5px;cursor:pointer}
+button.btn{cursor:pointer}
+.btn.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.danger{color:var(--red);border-color:var(--red)}
+.pend{opacity:.7;border-style:dashed}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));background:#222;color:#fff;border-radius:10px;padding:10px 12px;z-index:30;font-size:13px;text-align:center}
+header button{background:none;border:0;color:#fff;font-size:18px;padding:2px 6px}
 </style>
 </head>
 <body>
@@ -61,6 +74,7 @@ a{color:var(--acc)}
 const $app = document.getElementById("app");
 let D = null;            // 복호화한 스냅숏
 let pw = "";             // 비밀번호는 이 탭 메모리에만
+let KEY = null;          // 요청 암호화용 키(메모리에만)
 const STATE = {mine: "내 차례", waiting: "기다리는 중", team: "팀원 진행", ref: "참고", closed: "닫힘"};
 const PAL = {blue:"#4a76c9",teal:"#2a9d8f",green:"#4c9a4a",lime:"#8aa72b",yellow:"#c9a227",orange:"#d9822b",red:"#cf4b43",pink:"#cc5c93",purple:"#8a5cc2",indigo:"#4b55b8",brown:"#8c6239",gray:"#7a8191"};
 const pcol = c => !c ? "#7a8191" : (c[0] === "#" ? c : (PAL[c] || "#7a8191"));
@@ -89,7 +103,8 @@ async function decrypt(text, password) {
   const env = JSON.parse(text);
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
   const key = await crypto.subtle.deriveKey({name: "PBKDF2", salt: b64(env.salt), iterations: env.iter, hash: "SHA-256"},
-    base, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+    base, {name: "AES-GCM", length: 256}, false, ["decrypt", "encrypt"]);
+  KEY = key;
   let raw = await crypto.subtle.decrypt({name: "AES-GCM", iv: b64(env.iv), additionalData: new TextEncoder().encode("mailtracker-v1")}, key, b64(env.ct));
   if (env.gz) raw = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   return JSON.parse(new TextDecoder().decode(raw));
@@ -104,7 +119,7 @@ const cfgGet = () => {
 (function takeCfg() {
   const m = new URLSearchParams(location.hash.replace(/^#/, ""));
   if (m.get("r") && m.get("t")) {
-    CFG = {r: m.get("r"), t: m.get("t")};
+    CFG = {r: m.get("r"), t: m.get("t"), i: m.get("i") || "", w: m.get("w") || "", a: m.get("a") || ""};   // a = 테스트용 API 주소(비우면 GitHub)
     for (const S of [() => localStorage, () => sessionStorage]) { try { S().setItem("tt_cfg", JSON.stringify(CFG)); } catch (e) {} }
     history.replaceState(null, "", location.pathname + location.search);
   }
@@ -112,7 +127,7 @@ const cfgGet = () => {
 async function fetchEnc() {
   const cfg = cfgGet();
   if (cfg) {   // 비공개 저장소의 암호문을 읽기 전용 토큰으로 받음
-    const r = await fetch("https://api.github.com/repos/" + cfg.r + "/contents/data.enc.json?t=" + Date.now(),
+    const r = await fetch((cfg.a || "https://api.github.com") + "/repos/" + cfg.r + "/contents/data.enc.json?t=" + Date.now(),
       {cache: "no-store", headers: {"Accept": "application/vnd.github.raw+json", "Authorization": "Bearer " + cfg.t, "X-GitHub-Api-Version": "2022-11-28"}});
     if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error("토큰이 만료됐거나 권한이 없어요 (" + r.status + "). PC에서 새 링크를 받아 주세요");
     if (!r.ok) throw new Error("데이터를 못 받았어요 (" + r.status + ")");
@@ -134,6 +149,7 @@ function lockScreen(msg) {
       encText = encText || await fetchEnc();
       D = await decrypt(encText, inp.value.trim());
       pw = inp.value.trim(); stSet("tt_ok", "1");
+      await restorePending();
       start();
     } catch (e) {
       err.textContent = e.name === "OperationError" ? "비밀번호가 맞지 않아요" : String(e.message || e);
@@ -149,10 +165,139 @@ function lockScreen(msg) {
 
 // ---------------------------------------------------------------- 공통 조각
 const ago = s => { if (!s) return ""; const m = (Date.now() - new Date(s.replace(" ", "T")).getTime()) / 60000; return m < 90 ? Math.round(m) + "분 전" : m < 2880 ? Math.round(m / 60) + "시간 전" : Math.round(m / 1440) + "일 전"; };
-const mailto = (subject, body) => "mailto:" + (D.me_addr || "") + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body || "");
-const addBtns = (tid) => h("div", {style: "margin:8px 0"},
-  h("a", {class: "btn", href: mailto("[트래커] 메모" + (tid ? " #" + tid : ""), "")}, "✎ 메모"), " ",
-  h("a", {class: "btn", href: mailto("[트래커] 할일" + (tid ? " #" + tid : ""), "")}, "☐ 할 일"));
+// ---------------------------------------------------------------- 쓰기: 암호화한 요청을 요청함 저장소로 (PC가 1분마다 가져가 처리)
+const OPS_AAD = new TextEncoder().encode("mailtracker-op-v1");
+let PEND = [];   // [{id, op, env, sent}]  대기 중인 요청(PC 결과가 올 때까지)
+const bytes2b64 = u => { let t = ""; for (const b of u) t += String.fromCharCode(b); return btoa(t); };
+const rid = () => Date.now().toString(36).padStart(9, "0") + Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, "0")).join("");   // 시간순 정렬되는 id
+const nowStr = () => { const d = new Date(), q = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + q(d.getMonth() + 1) + "-" + q(d.getDate()) + " " + q(d.getHours()) + ":" + q(d.getMinutes()) + ":" + q(d.getSeconds()); };
+const canWrite = () => { const c = cfgGet(); return !!(c && c.i && c.w); };
+async function encOp(op) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name: "AES-GCM", iv, additionalData: OPS_AAD}, KEY, new TextEncoder().encode(JSON.stringify(op))));
+  return JSON.stringify({v: 1, iv: bytes2b64(iv), ct: bytes2b64(ct)});
+}
+async function decOp(env) {
+  const e = JSON.parse(env);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name: "AES-GCM", iv: b64(e.iv), additionalData: OPS_AAD}, KEY, b64(e.ct))));
+}
+const saveQ = () => { try { localStorage.setItem("tt_pendq", JSON.stringify(PEND.map(p => ({id: p.id, env: p.env, sent: p.sent})))); } catch (e) {} };
+async function restorePending() {
+  let q = []; try { q = JSON.parse(localStorage.getItem("tt_pendq") || "[]"); } catch (e) {}
+  PEND = [];
+  for (const x of q) { try { PEND.push({id: x.id, env: x.env, sent: !!x.sent, op: await decOp(x.env)}); } catch (e) {} }   // 비밀번호가 바뀌어 못 푸는 건 버림
+  settle(); saveQ();
+}
+function toast(msg, ms) {
+  document.querySelectorAll(".toast").forEach(e => e.remove());
+  const t = h("div", {class: "toast"}, msg); document.body.append(t); setTimeout(() => t.remove(), ms || 3500);
+}
+function settle() {   // PC가 처리한 요청을 대기에서 빼고 결과 알림
+  const res = (D && D.ops) || {};
+  const got = PEND.filter(p => res[p.id]);
+  if (!got.length) return;
+  PEND = PEND.filter(p => !res[p.id]); saveQ();
+  const bad = got.filter(p => res[p.id][0] !== "done");
+  toast(bad.length ? "⚠ " + bad.map(p => res[p.id][1]).join(" / ") : "PC에 반영됐어요 ✓ (" + got.length + "건)", bad.length ? 7000 : 3500);
+}
+async function reloadData() {
+  try { D = await decrypt(await fetchEnc(), pw); settle(); render(); } catch (e) { toast("새로 받지 못했어요: " + (e.message || e)); }
+}
+let flushing = false, watching = null;
+async function flush() {
+  if (flushing || !canWrite()) return;
+  flushing = true;
+  const cfg = cfgGet();
+  try {
+    for (const p of PEND.filter(x => !x.sent)) {
+      try {
+        const r = await fetch((cfg.a || "https://api.github.com") + "/repos/" + cfg.i + "/contents/ops/" + p.id + ".json", {method: "PUT",
+          headers: {"Accept": "application/vnd.github+json", "Authorization": "Bearer " + cfg.w, "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json"},
+          body: JSON.stringify({message: "op", content: btoa(p.env)})});
+        if (r.ok || r.status === 422) { p.sent = true; saveQ(); }
+        else if (r.status === 401 || r.status === 403 || r.status === 404) { toast("쓰기 권한이 없거나 토큰이 만료됐어요 (" + r.status + "). PC에서 새 링크를 받아 주세요", 7000); break; }
+        else break;
+      } catch (e) { break; }   // 네트워크 문제는 나중에 다시
+    }
+  } finally { flushing = false; render(); }
+  if (PEND.some(p => p.sent) && !watching) {   // 보낸 게 있으면 20초마다 PC 결과 확인(최대 5분)
+    let n = 0;
+    watching = setInterval(async () => { n++; if (!PEND.some(p => p.sent) || n > 15) { clearInterval(watching); watching = null; return; } await reloadData(); }, 20000);
+  }
+}
+async function sendOp(op) {
+  if (!canWrite()) { toast("쓰기 연결이 없어요. PC에서 새 링크를 받아 한 번 열어 주세요", 6000); return false; }
+  op.id = rid(); op.at = nowStr();
+  PEND.push({id: op.id, op, env: await encOp(op), sent: false}); saveQ(); render(); flush();
+  return true;
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && D && PEND.length) { flush(); reloadData(); } });
+const pendBy = k => PEND.filter(p => p.op.op === k);
+const taskDonePend = id => PEND.some(p => p.op.op === "task_done" && +p.op.task_id === id);
+const snoozePend = key => PEND.find(p => p.op.op === "snooze" && p.op.key === key);
+const statePend = tid => [...PEND].reverse().find(p => p.op.op === "state" && +p.op.topic_id === tid);
+
+function sheet(title, build) {
+  const bg = h("div", {class: "sheetbg", onclick: e => { if (e.target === bg) bg.remove(); }});
+  const box = h("div", {class: "sheet"}, h("h3", {}, title));
+  bg.append(box); document.body.append(bg);
+  build(box, () => bg.remove());
+}
+function noteSheet(tid, title) {
+  sheet(title || "메모·코멘트", (box, close) => {
+    const ta = h("textarea", {placeholder: tid ? "이 토픽 진행 이력에 메모로 들어가요" : "정리함에 들어가요 (PC에서 토픽에 넣을 수 있어요)"});
+    box.append(ta, h("div", {class: "act"}, h("button", {class: "btn pri", onclick: async () => {
+      const text = ta.value.trim(); if (!text) return;
+      if (await sendOp({op: "note", topic_id: tid || null, text})) close();
+    }}, "보내기"), h("button", {class: "btn", onclick: close}, "취소")));
+    setTimeout(() => ta.focus(), 50);
+  });
+}
+const dayStr = n => addDays(n);
+function nextMon() { const d = new Date(); d.setDate(d.getDate() + ((8 - d.getDay()) % 7 || 7)); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+function taskSheet(tid) {
+  sheet("할 일 추가", (box, close) => {
+    const ti = h("input", {type: "text", placeholder: "할 일", maxlength: 200});
+    const due = h("input", {type: "date"});
+    const qb = (l, v) => h("button", {class: "btn sm", onclick: () => { due.value = v; }}, l);
+    box.append(ti, h("div", {class: "s", style: "margin-top:8px"}, "기한 (없어도 돼요)"), h("div", {class: "act"}, due, qb("오늘", today()), qb("내일", dayStr(1)), qb("다음 주 월", nextMon())),
+      h("div", {class: "act"}, h("button", {class: "btn pri", onclick: async () => {
+        const title = ti.value.trim(); if (!title) return;
+        if (await sendOp({op: "task_add", title, due: due.value || "", topic_id: tid || null})) close();
+      }}, "추가"), h("button", {class: "btn", onclick: close}, "취소")));
+    setTimeout(() => ti.focus(), 50);
+  });
+}
+function snoozeSheet(key, label) {
+  sheet("⏰ 미루기 — " + (label || ""), (box, close) => {
+    const go = async d => { if (await sendOp({op: "snooze", key, until: d})) close(); };
+    const due = h("input", {type: "date", min: today()});
+    box.append(h("div", {class: "s"}, key.startsWith("topic") ? "새 메일이 오면 다시 보여요. 아침 8시에 다시 나와요." : "아침 8시에 다시 나와요."),
+      h("div", {class: "act"}, h("button", {class: "btn", onclick: () => go(dayStr(1))}, "내일"), h("button", {class: "btn", onclick: () => go(dayStr(2))}, "모레"),
+        h("button", {class: "btn", onclick: () => go(nextMon())}, "다음 주 월")),
+      h("div", {class: "act"}, due, h("button", {class: "btn pri", onclick: () => { if (due.value) go(due.value); }}, "이 날짜로")),
+      h("div", {class: "act"}, h("button", {class: "btn", onclick: close}, "취소")));
+  });
+}
+async function doneTask(id) { await sendOp({op: "task_done", task_id: id}); }
+const stop = f => e => { e.preventDefault(); e.stopPropagation(); f(); };
+const addBtns = (tid) => h("div", {class: "act"},
+  h("button", {class: "btn", onclick: () => noteSheet(tid)}, "✎ 메모"), h("button", {class: "btn", onclick: () => taskSheet(tid)}, "☐ 할 일"));
+const STATE_BTNS = [["mine", "내 차례"], ["waiting", "기다리는 중"], ["ref", "참고"], ["closed", "닫힘"]];
+function topicActions(t) {
+  const sp = statePend(t.id), eff = sp ? sp.op.to : t.state;
+  const sn = snoozePend("topic:" + t.id);
+  const states = h("div", {class: "seg"}, ...STATE_BTNS.map(([k, l]) => h("button", {class: eff === k ? "on" : "", onclick: async () => {
+    if (eff === k) return;
+    if (k === "closed" && !confirm("이 토픽을 닫을까요?")) return;
+    await sendOp({op: "state", topic_id: t.id, to: k, expect: eff});
+  }}, l)));
+  return h("div", {}, t.state === "team" && !sp ? h("div", {class: "s"}, "팀원 진행 — 상태는 PC에서 바꿔 주세요") : states,
+    sp ? h("div", {class: "s"}, "⏳ 상태 변경 대기: " + (STATE[sp.op.to] || sp.op.to)) : null,
+    h("div", {class: "act"}, h("button", {class: "btn", onclick: () => noteSheet(t.id, "메모·코멘트 — " + t.title.slice(0, 30))}, "✎ 메모·코멘트"),
+      h("button", {class: "btn", onclick: () => taskSheet(t.id)}, "☐ 할 일"),
+      h("button", {class: "btn", onclick: () => snoozeSheet("topic:" + t.id, t.title.slice(0, 30))}, sn ? "⏳ 미룸 대기" : "⏰ 미루기")));
+}
 const link = (hash, kids, cls) => h("a", {href: hash, class: cls || "", style: "color:inherit;text-decoration:none;display:block"}, kids);
 const byId = (arr, id) => arr.find(x => x.id === id);
 const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
@@ -168,12 +313,19 @@ function topicRow(t) {
     h("div", {class: "s", style: "text-align:right;flex:none"}, t.ongoing ? "상시" : (t.age != null ? t.age + "일" : "")))));
 }
 function taskRow(t) {
-  const late = t.overdue;
-  return h("div", {class: "card" + (late ? " hot-l" : "")}, h("div", {class: "row"},
-    h("div", {class: "grow"}, h("div", {class: "t"}, (t.prio ? "★ " : "") + t.title),
+  const late = t.overdue, dp = taskDonePend(t.id), sn = snoozePend("task:" + t.id);
+  return h("div", {class: "card" + (late ? " hot-l" : "") + (dp ? " pend" : "")}, h("div", {class: "row"},
+    h("div", {class: "grow"}, h("div", {class: "t" + (dp ? " done" : "")}, (t.prio ? "★ " : "") + t.title),
       h("div", {class: "s"}, (t.due ? t.due.slice(5).replace("-", "/") + (t.due_time ? " " + t.due_time : "") : "기한 없음") + (t.direction === "wait" ? " · 받을 것" : ""),
-        t.topic_title ? " · " : "", t.topic_id ? h("a", {href: "#topic/" + t.topic_id}, t.topic_title) : "")),
-    late ? chip("지남", "red") : null));
+        t.topic_title ? " · " : "", t.topic_id ? h("a", {href: "#topic/" + t.topic_id}, t.topic_title) : ""),
+      dp ? chip("⏳ 완료 대기") : (sn ? chip("⏳ 미룸 대기") : null)),
+    late ? chip("지남", "red") : null),
+    t.id && !dp ? h("div", {class: "act"}, h("button", {class: "btn sm", onclick: () => doneTask(t.id)}, "✓ 완료"),
+      h("button", {class: "btn sm", onclick: () => snoozeSheet("task:" + t.id, t.title.slice(0, 30))}, "⏰ 미루기")) : null);
+}
+function pendTaskRows() {
+  return pendBy("task_add").map(p => h("div", {class: "card pend"}, h("div", {class: "t"}, p.op.title),
+    h("div", {class: "s"}, (p.op.due ? p.op.due.slice(5).replace("-", "/") : "기한 없음") + " · ⏳ 전송 대기")));
 }
 
 // ---------------------------------------------------------------- 화면
@@ -188,10 +340,14 @@ V.now = () => {
   if (evs.length) out.push(h("h2", {}, "오늘 일정"), ...evs.map(evRow));
   out.push(h("h2", {}, "지금 할 일 (" + D.now.length + ")"));
   for (const i of D.now) {
-    const c = h("div", {class: "card" + (i.hot ? " hot-l" : "")}, h("div", {class: "row"},
-      h("div", {class: "grow"}, h("div", {}, chip(i.verb_ko, i.hot ? "hot" : ""), pchip(i.project_short, i.project_color)), h("div", {class: "t"}, i.title),
-        h("div", {class: "s"}, (i.reasons || []).join(" · "))), h("div", {class: "s"}, i.score)));
-    out.push(i.topic_id ? link("#topic/" + i.topic_id, c) : c);
+    const m = /^(task|topic):(\d+)$/.exec(i.key || ""), tid = m && m[1] === "task" ? +m[2] : null;
+    const gone = (tid && taskDonePend(tid)) || (m && snoozePend(m[0]));
+    const c = h("div", {class: "row"},
+      h("div", {class: "grow"}, h("div", {}, chip(i.verb_ko, i.hot ? "hot" : ""), pchip(i.project_short, i.project_color), gone ? chip("⏳ 처리 대기") : null), h("div", {class: "t"}, i.title),
+        h("div", {class: "s"}, (i.reasons || []).join(" · "))), h("div", {class: "s"}, i.score));
+    out.push(h("div", {class: "card" + (i.hot ? " hot-l" : "") + (gone ? " pend" : "")}, i.topic_id ? link("#topic/" + i.topic_id, c) : c,
+      m && !gone ? h("div", {class: "act"}, tid ? h("button", {class: "btn sm", onclick: () => doneTask(tid)}, "✓ 완료") : null,
+        h("button", {class: "btn sm", onclick: () => snoozeSheet(m[0], i.title.slice(0, 30))}, "⏰ 미루기")) : null));
   }
   out.push(addBtns(null));
   return out;
@@ -218,9 +374,11 @@ V.topic = (id) => {
   const out = [h("a", {href: "#topics"}, "← 토픽"), h("h2", {style: "color:var(--ink);font-size:18px;margin:6px 0"}, t.title),
     h("div", {}, pchip(t.project_short, t.project_color), chip(STATE[t.state] || t.state, t.state === "mine" ? "hot" : ""), (t.tags || []).map(x => chip("#" + x)),
       t.waiting_on && t.waiting_on.length ? chip("⏳ " + t.waiting_on.join(", ")) : null, t.owner ? chip("👤 " + t.owner) : null,
-      chip((t.ongoing ? "상시" : (t.age != null ? t.age + "일째" : "")) + " · 메일 " + t.mails)), addBtns(t.id)];
+      chip((t.ongoing ? "상시" : (t.age != null ? t.age + "일째" : "")) + " · 메일 " + t.mails)), topicActions(t)];
   if (t.summary) out.push(h("h2", {}, "현재 상황"), h("div", {class: "card sum"}, t.summary));
-  if (t.tasks && t.tasks.length) out.push(h("h2", {}, "할 일"), ...t.tasks.map(x => taskRow({...x, direction: x.dir, topic_title: null, topic_id: null})));
+  const pt = pendBy("task_add").filter(p => +p.op.topic_id === t.id);
+  if ((t.tasks && t.tasks.length) || pt.length) out.push(h("h2", {}, "할 일"), ...(t.tasks || []).map(x => taskRow({...x, direction: x.dir, topic_title: null, topic_id: null})),
+    ...pt.map(p => h("div", {class: "card pend"}, h("div", {class: "t"}, p.op.title), h("div", {class: "s"}, (p.op.due ? p.op.due.slice(5).replace("-", "/") : "기한 없음") + " · ⏳ 전송 대기"))));
   const people = (t.people || []).filter(p => !p.why);
   const cc = (t.people || []).filter(p => p.why);
   if (people.length) out.push(h("h2", {}, "관련자"), h("div", {}, people.map(p => h("a", {href: "#person/" + p.id, style: "text-decoration:none"}, chip(p.nick + (p.team ? " · " + p.team : ""), p.internal ? "int" : "ext")))),
@@ -234,6 +392,7 @@ V.topic = (id) => {
     else if (e.k === "note" || e.k === "import") out.push(h("div", {class: "bub note"}, h("div", {class: "h"}, "✎ " + e.t), e.text));
     else out.push(h("div", {class: "bub mid"}, e.text));
   }
+  for (const p of pendBy("note").filter(p => +p.op.topic_id === t.id)) out.push(h("div", {class: "bub note pend"}, h("div", {class: "h"}, "✎ ⏳ 전송 대기"), p.op.text));
   return out;
 };
 V.tasks = () => {
@@ -241,7 +400,7 @@ V.tasks = () => {
   const t0 = today(), t7 = addDays(7);
   const g = [["지남", mine.filter(t => t.due && t.due < t0)], ["오늘", mine.filter(t => t.due === t0)], ["이번 주", mine.filter(t => t.due > t0 && t.due <= t7)],
     ["이후", mine.filter(t => t.due > t7)], ["기한 없음", mine.filter(t => !t.due)], ["받을 것", wait]];
-  const out = [addBtns(null)];
+  const out = [addBtns(null), ...pendTaskRows()];
   for (const [l, a] of g) if (a.length) out.push(h("h2", {}, l + " (" + a.length + ")"), ...a.sort((x, y) => (x.due || "9") < (y.due || "9") ? -1 : 1).map(taskRow));
   return out;
 };
@@ -325,7 +484,7 @@ function render() {
   const tab = name === "topic" ? "topics" : name === "person" ? "people" : name;
   const old = (Date.now() - new Date(D.generated.replace(" ", "T")).getTime()) > 90 * 60000;
   $app.replaceChildren(
-    h("header", {}, h("h1", {}, "트래커"), h("div", {class: "gen" + (old ? " old" : "")}, "PC 기준 " + D.generated.slice(5) + " (" + ago(D.generated) + ")" + (old ? " ⚠ 오래됨" : ""))),
+    h("header", {}, h("h1", {}, "트래커" + (PEND.length ? "  ⏳" + PEND.length : "")), h("button", {title: "새로 받기", onclick: () => { flush(); reloadData(); }}, "⟳"), h("div", {class: "gen" + (old ? " old" : "")}, "PC 기준 " + D.generated.slice(5) + " (" + ago(D.generated) + ")" + (old ? " ⚠ 오래됨" : ""))),
     h("main", {}, ...[].concat(view(arg))),
     h("nav", {}, ...TABS.map(([k, ic, l]) => h("a", {href: "#" + k, class: tab === k ? "on" : ""}, h("b", {}, ic), l))));
   if (!arg) window.scrollTo(0, 0);
