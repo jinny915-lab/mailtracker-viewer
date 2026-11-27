@@ -95,11 +95,17 @@ async function decrypt(text, password) {
   return JSON.parse(new TextDecoder().decode(raw));
 }
 // 설정(저장소·읽기 전용 토큰)은 링크 끝 #r=소유자/저장소&t=토큰 으로 한 번 받아 이 기기에만 저장하고 주소창에서는 지움
-const cfgGet = () => { try { return JSON.parse(localStorage.getItem("tt_cfg") || "null"); } catch (e) { return null; } };
+let CFG = null;   // 저장이 막힌 브라우저(메신저 앱 안 브라우저 등)에서도 이 화면에서는 동작하게 메모리에도 둠
+const cfgGet = () => {
+  if (CFG) return CFG;
+  for (const S of [() => localStorage, () => sessionStorage]) { try { const v = JSON.parse(S().getItem("tt_cfg") || "null"); if (v) return (CFG = v); } catch (e) {} }
+  return null;
+};
 (function takeCfg() {
   const m = new URLSearchParams(location.hash.replace(/^#/, ""));
   if (m.get("r") && m.get("t")) {
-    try { localStorage.setItem("tt_cfg", JSON.stringify({r: m.get("r"), t: m.get("t")})); } catch (e) {}
+    CFG = {r: m.get("r"), t: m.get("t")};
+    for (const S of [() => localStorage, () => sessionStorage]) { try { S().setItem("tt_cfg", JSON.stringify(CFG)); } catch (e) {} }
     history.replaceState(null, "", location.pathname + location.search);
   }
 })();
@@ -113,7 +119,7 @@ async function fetchEnc() {
     return r.text();
   }
   const r = await fetch("data.enc.json?t=" + Date.now(), {cache: "no-store"});
-  if (!r.ok) throw new Error("연결 정보가 없어요. PC에서 받은 링크로 한 번 열어 주세요");
+  if (!r.ok) throw new Error("연결 정보가 없어요. 메신저 안이 아니라 Safari/Chrome에서, PC에서 받은 링크 전체(# 뒤까지)로 한 번 열어 주세요");
   return r.text();
 }
 
