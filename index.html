@@ -124,7 +124,7 @@ async function fetchEnc() {
 }
 
 function lockScreen(msg) {
-  const inp = h("input", {type: "password", placeholder: "비밀번호", autocomplete: "current-password", autofocus: true});
+  const inp = h("input", {type: "password", placeholder: "비밀번호", autocomplete: "current-password", autocapitalize: "off", autocorrect: "off", spellcheck: "false", autofocus: true});
   const err = h("div", {class: "err"}, msg || "");
   const file = h("input", {type: "file", accept: ".json", style: "display:none"});
   let encText = null;
@@ -132,8 +132,8 @@ function lockScreen(msg) {
     err.textContent = "복호화 중…";
     try {
       encText = encText || await fetchEnc();
-      D = await decrypt(encText, inp.value);
-      pw = inp.value; stSet("tt_ok", "1");
+      D = await decrypt(encText, inp.value.trim());
+      pw = inp.value.trim(); stSet("tt_ok", "1");
       start();
     } catch (e) {
       err.textContent = e.name === "OperationError" ? "비밀번호가 맞지 않아요" : String(e.message || e);
