@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>트래커 보기</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2433;--sub:#667085;--line:#e3e6ec;--navy:#1f2f55;--acc:#2f6fdb;--red:#d6372f;--amber:#fff6d6;--in:#eef0f4;--out:#e1f3dc;--int:#e8eef9;--ext:#f6ebe1}
+@media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--ink:#e6e9ef;--sub:#9aa3b2;--line:#2a313d;--navy:#0f1730;--acc:#6aa0ff;--red:#ff6b62;--amber:#3a3418;--in:#262c37;--out:#23402b;--int:#1f2a44;--ext:#40301f}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Malgun Gothic",system-ui,-apple-system,sans-serif}
+body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px}
+header h1{font-size:16px;margin:0;flex:1}
+header .gen{font-size:11px;opacity:.8;text-align:right}
+header .gen.old{color:#ffd27a;opacity:1}
+main{max-width:760px;margin:0 auto;padding:12px 16px}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav a{flex:1;text-align:center;padding:9px 0 8px;color:var(--sub);text-decoration:none;font-size:12px}
+nav a b{display:block;font-size:18px;line-height:1.1}
+nav a.on{color:var(--acc);font-weight:700}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}
+.row{display:flex;gap:8px;align-items:flex-start}
+.grow{flex:1;min-width:0}
+.t{font-weight:600;word-break:break-word}
+.s{color:var(--sub);font-size:12.5px}
+.chip{display:inline-block;font-size:11.5px;border-radius:999px;padding:1px 8px;margin:2px 4px 2px 0;background:var(--in);color:var(--ink);white-space:nowrap}
+.chip.hot,.chip.red{background:var(--red);color:#fff}
+.chip.int{background:var(--int)}.chip.ext{background:var(--ext)}
+.chip.proj{color:#fff}
+h2{font-size:13px;color:var(--sub);margin:18px 2px 4px;font-weight:700;letter-spacing:.02em}
+input,textarea,button,select{font:inherit}
+input[type=search],input[type=password],input[type=text]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.btn{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 12px;text-decoration:none;font-size:13.5px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.seg{display:flex;gap:6px;overflow-x:auto;padding:6px 0;-webkit-overflow-scrolling:touch}
+.seg button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:5px 12px;font-size:13px}
+.seg button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.bub{max-width:88%;padding:7px 10px;border-radius:12px;margin:6px 0;background:var(--in);word-break:break-word;white-space:pre-wrap}
+.bub.out{margin-left:auto;background:var(--out)}
+.bub.note{max-width:100%;background:var(--amber);border:1px dashed #d8c36a}
+.bub.mid{max-width:100%;background:none;text-align:center;color:var(--sub);font-size:12px;padding:2px}
+.bub .h{font-size:11.5px;color:var(--sub)}
+.bub .pv{font-size:12.5px;color:var(--sub);margin-top:2px}
+.sum{white-space:pre-wrap;word-break:break-word}
+.lock{max-width:420px;margin:18vh auto 0;padding:0 20px;text-align:center}
+.lock h1{font-size:20px}.err{color:var(--red);min-height:1.4em;font-size:13px}
+.big{font-size:22px;font-weight:700}
+.hot-l{border-left:4px solid var(--red)}
+.done{opacity:.55;text-decoration:line-through}
+a{color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+const $app = document.getElementById("app");
+let D = null;            // 복호화한 스냅숏
+let pw = "";             // 비밀번호는 이 탭 메모리에만
+const STATE = {mine: "내 차례", waiting: "기다리는 중", team: "팀원 진행", ref: "참고", closed: "닫힘"};
+const PAL = {blue:"#4a76c9",teal:"#2a9d8f",green:"#4c9a4a",lime:"#8aa72b",yellow:"#c9a227",orange:"#d9822b",red:"#cf4b43",pink:"#cc5c93",purple:"#8a5cc2",indigo:"#4b55b8",brown:"#8c6239",gray:"#7a8191"};
+const pcol = c => !c ? "#7a8191" : (c[0] === "#" ? c : (PAL[c] || "#7a8191"));
+
+// 안전한 요소 만들기(글자는 항상 textContent — 데이터가 HTML로 해석되지 않게)
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k === "style") e.style.cssText = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat(9)) { if (c == null || c === false) continue; e.append(c.nodeType ? c : document.createTextNode(String(c))); }
+  return e;
+}
+const chip = (txt, cls, style) => h("span", {class: "chip " + (cls || ""), style}, txt);
+const pchip = (short, color) => short ? h("span", {class: "chip proj", style: "background:" + pcol(color)}, short) : null;
+const st = k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
+const stSet = (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) {} };
+
+// ---------------------------------------------------------------- 복호화
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function decrypt(text, password) {
+  const env = JSON.parse(text);
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({name: "PBKDF2", salt: b64(env.salt), iterations: env.iter, hash: "SHA-256"},
+    base, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+  let raw = await crypto.subtle.decrypt({name: "AES-GCM", iv: b64(env.iv), additionalData: new TextEncoder().encode("mailtracker-v1")}, key, b64(env.ct));
+  if (env.gz) raw = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  return JSON.parse(new TextDecoder().decode(raw));
+}
+// 설정(저장소·읽기 전용 토큰)은 링크 끝 #r=소유자/저장소&t=토큰 으로 한 번 받아 이 기기에만 저장하고 주소창에서는 지움
+const cfgGet = () => { try { return JSON.parse(localStorage.getItem("tt_cfg") || "null"); } catch (e) { return null; } };
+(function takeCfg() {
+  const m = new URLSearchParams(location.hash.replace(/^#/, ""));
+  if (m.get("r") && m.get("t")) {
+    try { localStorage.setItem("tt_cfg", JSON.stringify({r: m.get("r"), t: m.get("t")})); } catch (e) {}
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+})();
+async function fetchEnc() {
+  const cfg = cfgGet();
+  if (cfg) {   // 비공개 저장소의 암호문을 읽기 전용 토큰으로 받음
+    const r = await fetch("https://api.github.com/repos/" + cfg.r + "/contents/data.enc.json?t=" + Date.now(),
+      {cache: "no-store", headers: {"Accept": "application/vnd.github.raw+json", "Authorization": "Bearer " + cfg.t, "X-GitHub-Api-Version": "2022-11-28"}});
+    if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error("토큰이 만료됐거나 권한이 없어요 (" + r.status + "). PC에서 새 링크를 받아 주세요");
+    if (!r.ok) throw new Error("데이터를 못 받았어요 (" + r.status + ")");
+    return r.text();
+  }
+  const r = await fetch("data.enc.json?t=" + Date.now(), {cache: "no-store"});
+  if (!r.ok) throw new Error("연결 정보가 없어요. PC에서 받은 링크로 한 번 열어 주세요");
+  return r.text();
+}
+
+function lockScreen(msg) {
+  const inp = h("input", {type: "password", placeholder: "비밀번호", autocomplete: "current-password", autofocus: true});
+  const err = h("div", {class: "err"}, msg || "");
+  const file = h("input", {type: "file", accept: ".json", style: "display:none"});
+  let encText = null;
+  const go = async () => {
+    err.textContent = "복호화 중…";
+    try {
+      encText = encText || await fetchEnc();
+      D = await decrypt(encText, inp.value);
+      pw = inp.value; stSet("tt_ok", "1");
+      start();
+    } catch (e) {
+      err.textContent = e.name === "OperationError" ? "비밀번호가 맞지 않아요" : String(e.message || e);
+    }
+  };
+  inp.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  file.addEventListener("change", async () => { if (file.files[0]) { encText = await file.files[0].text(); go(); } });
+  $app.replaceChildren(h("div", {class: "lock"}, h("h1", {}, "🔒 트래커 보기"),
+    h("p", {class: "s"}, "암호화된 요약을 이 기기에서 풉니다. 비밀번호는 저장되지 않아요."), inp,
+    h("div", {style: "margin:10px 0"}, h("button", {class: "btn pri", onclick: go}, "열기")), err,
+    h("p", {class: "s"}, h("a", {href: "#", onclick: e => { e.preventDefault(); file.click(); }}, "파일로 열기 (data.enc.json)")), file));
+}
+
+// ---------------------------------------------------------------- 공통 조각
+const ago = s => { if (!s) return ""; const m = (Date.now() - new Date(s.replace(" ", "T")).getTime()) / 60000; return m < 90 ? Math.round(m) + "분 전" : m < 2880 ? Math.round(m / 60) + "시간 전" : Math.round(m / 1440) + "일 전"; };
+const mailto = (subject, body) => "mailto:" + (D.me_addr || "") + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body || "");
+const addBtns = (tid) => h("div", {style: "margin:8px 0"},
+  h("a", {class: "btn", href: mailto("[트래커] 메모" + (tid ? " #" + tid : ""), "")}, "✎ 메모"), " ",
+  h("a", {class: "btn", href: mailto("[트래커] 할일" + (tid ? " #" + tid : ""), "")}, "☐ 할 일"));
+const link = (hash, kids, cls) => h("a", {href: hash, class: cls || "", style: "color:inherit;text-decoration:none;display:block"}, kids);
+const byId = (arr, id) => arr.find(x => x.id === id);
+const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const wd = s => "일월화수목금토"[new Date(s + "T00:00").getDay()];
+
+function topicRow(t) {
+  return h("div", {class: "card" + (t.overdue ? " hot-l" : "")}, link("#topic/" + t.id, h("div", {class: "row"},
+    h("div", {class: "grow"}, h("div", {class: "t"}, t.title),
+      h("div", {}, pchip(t.project_short, t.project_color), chip(STATE[t.state] || t.state, t.state === "mine" ? "hot" : ""),
+        t.waiting_on && t.waiting_on.length ? chip("⏳ " + t.waiting_on.join(", ")) : null, t.owner ? chip("👤 " + t.owner) : null),
+      t.last_mail ? h("div", {class: "s"}, "✉ " + t.last_mail.who + " · " + t.last_mail.subject) : null),
+    h("div", {class: "s", style: "text-align:right;flex:none"}, t.ongoing ? "상시" : (t.age != null ? t.age + "일" : "")))));
+}
+function taskRow(t) {
+  const late = t.overdue;
+  return h("div", {class: "card" + (late ? " hot-l" : "")}, h("div", {class: "row"},
+    h("div", {class: "grow"}, h("div", {class: "t"}, (t.prio ? "★ " : "") + t.title),
+      h("div", {class: "s"}, (t.due ? t.due.slice(5).replace("-", "/") + (t.due_time ? " " + t.due_time : "") : "기한 없음") + (t.direction === "wait" ? " · 받을 것" : ""),
+        t.topic_title ? " · " : "", t.topic_id ? h("a", {href: "#topic/" + t.topic_id}, t.topic_title) : "")),
+    late ? chip("지남", "red") : null));
+}
+
+// ---------------------------------------------------------------- 화면
+const V = {};
+V.now = () => {
+  const out = [];
+  if (D.duty && D.duty.today) out.push(h("div", {class: "card", style: "background:#6d4bb8;color:#fff"}, "🛡 오늘 내 당직"));
+  else if (D.duty && D.duty.next) out.push(h("div", {class: "s"}, "🛡 다음 내 당직 " + D.duty.next + " (" + D.duty.days + "일 후)"));
+  const plan = D.plan || [];
+  if (plan.length) out.push(h("h2", {}, "🎯 오늘 꼭"), ...plan.map(p => h("div", {class: "card" + (p.done ? " done" : "")}, (p.at ? p.at + " " : "") + p.title)));
+  const evs = D.events.filter(e => e.start.slice(0, 10) === today() && e.kind !== "absence" && e.status !== "canceled");
+  if (evs.length) out.push(h("h2", {}, "오늘 일정"), ...evs.map(evRow));
+  out.push(h("h2", {}, "지금 할 일 (" + D.now.length + ")"));
+  for (const i of D.now) {
+    const c = h("div", {class: "card" + (i.hot ? " hot-l" : "")}, h("div", {class: "row"},
+      h("div", {class: "grow"}, h("div", {}, chip(i.verb_ko, i.hot ? "hot" : ""), pchip(i.project_short, i.project_color)), h("div", {class: "t"}, i.title),
+        h("div", {class: "s"}, (i.reasons || []).join(" · "))), h("div", {class: "s"}, i.score)));
+    out.push(i.topic_id ? link("#topic/" + i.topic_id, c) : c);
+  }
+  out.push(addBtns(null));
+  return out;
+};
+V.topics = (arg, q) => {
+  const f = st("tt_f") || "open", query = st("tt_q") || "";
+  const seg = h("div", {class: "seg"}, ...[["open", "전체"], ["mine", "내 차례"], ["waiting", "기다리는 중"], ["team", "팀원 진행"], ["ref", "참고"]].map(([k, l]) =>
+    h("button", {class: f === k ? "on" : "", onclick: () => { stSet("tt_f", k); render(); }}, l)));
+  const inp = h("input", {type: "search", placeholder: "토픽 검색 (제목·요약·태그)", value: query});
+  const listBox = h("div");
+  const draw = () => {
+    const words = inp.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const items = D.topics.filter(t => (f === "open" || t.state === f) &&
+      words.every(w => (t.title + " " + (t.summary || "") + " " + (t.tags || []).join(" ") + " " + (t.project_short || "")).toLowerCase().includes(w)));
+    listBox.replaceChildren(h("div", {class: "s"}, items.length + "개"), ...items.map(topicRow));
+  };
+  inp.addEventListener("input", () => { stSet("tt_q", inp.value); draw(); });
+  draw();
+  return [inp, seg, listBox];
+};
+V.topic = (id) => {
+  const t = byId(D.topics, +id);
+  if (!t) return [h("p", {}, "없는 토픽이에요 (닫혔거나 목록에서 빠졌어요)"), h("a", {href: "#topics"}, "← 목록")];
+  const out = [h("a", {href: "#topics"}, "← 토픽"), h("h2", {style: "color:var(--ink);font-size:18px;margin:6px 0"}, t.title),
+    h("div", {}, pchip(t.project_short, t.project_color), chip(STATE[t.state] || t.state, t.state === "mine" ? "hot" : ""), (t.tags || []).map(x => chip("#" + x)),
+      t.waiting_on && t.waiting_on.length ? chip("⏳ " + t.waiting_on.join(", ")) : null, t.owner ? chip("👤 " + t.owner) : null,
+      chip((t.ongoing ? "상시" : (t.age != null ? t.age + "일째" : "")) + " · 메일 " + t.mails)), addBtns(t.id)];
+  if (t.summary) out.push(h("h2", {}, "현재 상황"), h("div", {class: "card sum"}, t.summary));
+  if (t.tasks && t.tasks.length) out.push(h("h2", {}, "할 일"), ...t.tasks.map(x => taskRow({...x, direction: x.dir, topic_title: null, topic_id: null})));
+  const people = (t.people || []).filter(p => !p.why);
+  const cc = (t.people || []).filter(p => p.why);
+  if (people.length) out.push(h("h2", {}, "관련자"), h("div", {}, people.map(p => h("a", {href: "#person/" + p.id, style: "text-decoration:none"}, chip(p.nick + (p.team ? " · " + p.team : ""), p.internal ? "int" : "ext")))),
+    cc.length ? h("div", {class: "s"}, "참조만 " + cc.length + "명: " + cc.map(p => p.nick).join(", ")) : null);
+  out.push(h("h2", {}, "진행 이력"));
+  if (t.tl_more) out.push(h("div", {class: "s"}, "이전 " + t.tl_more + "건은 PC에서 볼 수 있어요"));
+  let lastD = "";
+  for (const e of t.timeline || []) {
+    if (e.d !== lastD) { lastD = e.d; out.push(h("div", {class: "bub mid"}, e.d)); }
+    if (e.k === "mail") out.push(h("div", {class: "bub " + (e.dir === "out" ? "out" : "")}, h("div", {class: "h"}, "✉ " + e.who + " " + e.t), e.text, e.pv ? h("div", {class: "pv"}, e.pv) : null));
+    else if (e.k === "note" || e.k === "import") out.push(h("div", {class: "bub note"}, h("div", {class: "h"}, "✎ " + e.t), e.text));
+    else out.push(h("div", {class: "bub mid"}, e.text));
+  }
+  return out;
+};
+V.tasks = () => {
+  const mine = D.tasks.filter(t => t.direction !== "wait"), wait = D.tasks.filter(t => t.direction === "wait");
+  const t0 = today(), t7 = addDays(7);
+  const g = [["지남", mine.filter(t => t.due && t.due < t0)], ["오늘", mine.filter(t => t.due === t0)], ["이번 주", mine.filter(t => t.due > t0 && t.due <= t7)],
+    ["이후", mine.filter(t => t.due > t7)], ["기한 없음", mine.filter(t => !t.due)], ["받을 것", wait]];
+  const out = [addBtns(null)];
+  for (const [l, a] of g) if (a.length) out.push(h("h2", {}, l + " (" + a.length + ")"), ...a.sort((x, y) => (x.due || "9") < (y.due || "9") ? -1 : 1).map(taskRow));
+  return out;
+};
+const KIND = {event: "일정", task: "할 일", absence: "부재", duty: "당직", trip: "출장"};
+function evRow(e) {
+  const d = e.start.slice(0, 10), tm = e.all_day ? "종일" : e.start.slice(11, 16) + "–" + e.end.slice(11, 16);
+  return h("div", {class: "card", style: e.is_me && (e.kind === "duty") ? "border-color:#8a5cc2" : ""}, h("div", {class: "row"},
+    h("div", {class: "grow"}, h("div", {class: "t"}, (e.important ? "★ " : "") + (e.who && e.kind !== "event" ? e.who + " · " : "") + e.title),
+      h("div", {class: "s"}, tm + (e.location ? " · " + e.location : ""))), chip(KIND[e.kind] || e.kind)));
+}
+V.events = () => {
+  const out = [], seg = st("tt_ev") || "main";
+  out.push(h("div", {class: "seg"}, ...[["main", "일정·당직·출장"], ["abs", "부재 포함"]].map(([k, l]) => h("button", {class: seg === k ? "on" : "", onclick: () => { stSet("tt_ev", k); render(); }}, l))));
+  const days = {};
+  for (const e of D.events) {
+    if (e.status === "canceled" || e.kind === "task") continue;
+    if (seg === "main" && e.kind === "absence") continue;
+    const d0 = e.start.slice(0, 10);
+    if (d0 < today()) continue;
+    (days[d0] = days[d0] || []).push(e);
+  }
+  const order = {duty: 0, trip: 1, event: 2, absence: 3};
+  for (const d of Object.keys(days).sort().slice(0, 21)) {
+    const ev = days[d].sort((a, b) => (order[a.kind] - order[b.kind]) || (a.start < b.start ? -1 : 1));
+    out.push(h("h2", {}, d.slice(5).replace("-", "/") + " (" + wd(d) + ")" + (d === today() ? " · 오늘" : "")));
+    if (seg === "abs") {
+      const ab = ev.filter(e => e.kind === "absence");
+      out.push(...ev.filter(e => e.kind !== "absence").map(evRow));
+      if (ab.length) out.push(h("div", {class: "card"}, h("div", {class: "s"}, "부재 " + ab.length), ab.map(e => chip(e.who || e.title))));
+    } else out.push(...ev.map(evRow));
+  }
+  return out;
+};
+V.people = () => {
+  const query = st("tt_pq") || "";
+  const inp = h("input", {type: "search", placeholder: "이름·팀·회사 검색", value: query}), box = h("div");
+  const draw = () => {
+    const words = inp.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const arr = D.people.filter(p => words.every(w => (p.nick + " " + p.name + " " + p.team + " " + p.company + " " + p.title).toLowerCase().includes(w)))
+      .sort((a, b) => (b.is_me - a.is_me) || (b.direct - a.direct) || (b.open - a.open)).slice(0, 80);
+    box.replaceChildren(h("div", {class: "s"}, arr.length + "명" + (arr.length === 80 ? " (상위 80)" : "")), ...arr.map(p => h("div", {class: "card"}, link("#person/" + p.id,
+      h("div", {class: "row"}, h("div", {class: "grow"}, h("div", {class: "t"}, (p.direct ? "★ " : "") + p.nick), h("div", {class: "s"}, [p.company, p.team, p.title].filter(Boolean).join(" · "))),
+        p.open ? chip("토픽 " + p.open) : null)))));
+  };
+  inp.addEventListener("input", () => { stSet("tt_pq", inp.value); draw(); }); draw();
+  return [inp, box];
+};
+V.person = (id) => {
+  const p = byId(D.people, +id);
+  if (!p) return [h("a", {href: "#people"}, "← 사람"), h("p", {}, "없는 사람이에요")];
+  const tg = p.tg ? "tg://resolve?domain=" + encodeURIComponent(p.tg.replace(/^@/, "")) : "";
+  const rows = [];
+  if (p.us) rows.push(h("div", {class: "card"}, "🇺🇸 " + p.us, " ", h("a", {class: "btn", href: "tel:" + p.us.replace(/[^+\d]/g, "")}, "📞"), " ", h("a", {class: "btn", href: "sms:" + p.us.replace(/[^+\d]/g, "")}, "💬")));
+  if (p.kr) rows.push(h("div", {class: "card"}, "🇰🇷 " + p.kr, " ", h("a", {class: "btn", href: "tel:" + p.kr.replace(/[^+\d]/g, "")}, "📞"), " ", h("a", {class: "btn", href: "sms:" + p.kr.replace(/[^+\d]/g, "")}, "💬")));
+  if (tg) rows.push(h("div", {class: "card"}, "텔레그램 @" + p.tg.replace(/^@/, ""), " ", h("a", {class: "btn", href: tg}, "✈ 열기")));
+  if (p.email) rows.push(h("div", {class: "card"}, p.email, " ", h("a", {class: "btn", href: "mailto:" + p.email}, "✉")));
+  const topics = D.topics.filter(t => (t.people || []).some(x => x.id === p.id) || (t.waiting_on || []).includes(p.nick));
+  return [h("a", {href: "#people"}, "← 사람"), h("h2", {style: "color:var(--ink);font-size:18px;margin:6px 0"}, p.nick + (p.is_me ? " (나)" : "")),
+    h("div", {}, chip(p.internal ? "내부" : "외부", p.internal ? "int" : "ext"), p.company ? chip(p.company) : null, p.team ? chip(p.team) : null, p.title ? chip(p.title) : null),
+    ...rows, topics.length ? h("h2", {}, "관련 토픽 (" + topics.length + ")") : null, ...topics.slice(0, 30).map(topicRow)];
+};
+V.wait = () => {
+  const out = [h("div", {class: "s"}, "지연 " + (D.wait.late || 0) + "건")];
+  for (const c of D.wait.columns) {
+    out.push(h("h2", {}, c.nick + (c.team ? " · " + c.team : "") + " (" + c.cards.length + ")"));
+    for (const k of c.cards) {
+      const card = h("div", {class: "card" + (k.overdue ? " hot-l" : "")}, h("div", {class: "t"}, k.title),
+        h("div", {}, chip(k.label || k.kind), pchip(k.project_short, k.project_color), k.age != null ? chip(k.age + "일") : null, k.due ? chip("기한 " + k.due.slice(5).replace("-", "/")) : null));
+      out.push(k.topic_id ? link("#topic/" + k.topic_id, card) : card);
+    }
+  }
+  return out;
+};
+
+// ---------------------------------------------------------------- 틀 · 라우팅
+const TABS = [["now", "🎯", "지금"], ["topics", "📂", "토픽"], ["tasks", "☐", "할 일"], ["events", "🗓", "일정"], ["people", "👥", "사람"], ["wait", "⏳", "대기"]];
+function render() {
+  if (!D) return;
+  const [name, arg] = (location.hash.slice(1) || "now").split("/");
+  const view = V[name] || V.now;
+  const tab = name === "topic" ? "topics" : name === "person" ? "people" : name;
+  const old = (Date.now() - new Date(D.generated.replace(" ", "T")).getTime()) > 90 * 60000;
+  $app.replaceChildren(
+    h("header", {}, h("h1", {}, "트래커"), h("div", {class: "gen" + (old ? " old" : "")}, "PC 기준 " + D.generated.slice(5) + " (" + ago(D.generated) + ")" + (old ? " ⚠ 오래됨" : ""))),
+    h("main", {}, ...[].concat(view(arg))),
+    h("nav", {}, ...TABS.map(([k, ic, l]) => h("a", {href: "#" + k, class: tab === k ? "on" : ""}, h("b", {}, ic), l))));
+  if (!arg) window.scrollTo(0, 0);
+}
+function start() { window.addEventListener("hashchange", render); render(); }
+(async () => { lockScreen(); })();
+</script>
+</body>
+</html>
