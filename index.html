@@ -10,7 +10,7 @@
 :root{--bg:#f4f5f7;--card:#fff;--ink:#1d2433;--sub:#667085;--line:#e3e6ec;--navy:#1f2f55;--acc:#2f6fdb;--red:#d6372f;--amber:#fff6d6;--in:#eef0f4;--out:#e1f3dc;--int:#e8eef9;--ext:#f6ebe1}
 @media (prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1b2029;--ink:#e6e9ef;--sub:#9aa3b2;--line:#2a313d;--navy:#0f1730;--acc:#6aa0ff;--red:#ff6b62;--amber:#3a3418;--in:#262c37;--out:#23402b;--int:#1f2a44;--ext:#40301f}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Malgun Gothic",system-ui,-apple-system,sans-serif}
+html,body{margin:0;max-width:100%;overflow-x:hidden;-webkit-text-size-adjust:100%;background:var(--bg);color:var(--ink);font:15px/1.45 "Malgun Gothic",system-ui,-apple-system,sans-serif}
 body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 header{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px}
 header h1{font-size:16px;margin:0;flex:1}
@@ -32,6 +32,7 @@ nav a.on{color:var(--acc);font-weight:700}
 .chip.proj{color:#fff}
 h2{font-size:13px;color:var(--sub);margin:18px 2px 4px;font-weight:700;letter-spacing:.02em}
 input,textarea,button,select{font:inherit}
+input,textarea,select{font-size:16px}   /* iOS Safari는 16px 미만 입력칸에 포커스하면 화면을 확대하고 그대로 둠 */
 input[type=search],input[type=password],input[type=text]{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
 .btn{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 12px;text-decoration:none;font-size:13.5px}
 .btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
