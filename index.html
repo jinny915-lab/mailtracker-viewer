@@ -299,6 +299,15 @@ function topicActions(t) {
       h("button", {class: "btn", onclick: () => taskSheet(t.id)}, "☐ 할 일"),
       h("button", {class: "btn", onclick: () => snoozeSheet("topic:" + t.id, t.title.slice(0, 30))}, sn ? "⏳ 미룸 대기" : "⏰ 미루기")));
 }
+// waiting_on: 예전엔 ["이름"], 지금은 [{...}] 객체로 올 수 있음 → 사람 이름만 뽑아서 표시
+const wName = x => {
+  if (x == null) return "";
+  if (typeof x !== "object") return String(x);
+  for (const k of ["nick", "name", "who", "label", "title"]) if (typeof x[k] === "string" && x[k]) return x[k];
+  const v = Object.values(x).find(v => typeof v === "string" && v);
+  return v || "";
+};
+const waitNames = arr => (arr || []).map(wName).filter(Boolean).join(", ");
 const link = (hash, kids, cls) => h("a", {href: hash, class: cls || "", style: "color:inherit;text-decoration:none;display:block"}, kids);
 const byId = (arr, id) => arr.find(x => x.id === id);
 const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
@@ -309,7 +318,7 @@ function topicRow(t) {
   return h("div", {class: "card" + (t.overdue ? " hot-l" : "")}, link("#topic/" + t.id, h("div", {class: "row"},
     h("div", {class: "grow"}, h("div", {class: "t"}, t.title),
       h("div", {}, pchip(t.project_short, t.project_color), chip(STATE[t.state] || t.state, t.state === "mine" ? "hot" : ""),
-        t.waiting_on && t.waiting_on.length ? chip("⏳ " + t.waiting_on.join(", ")) : null, t.owner ? chip("👤 " + t.owner) : null),
+        waitNames(t.waiting_on) ? chip("⏳ " + waitNames(t.waiting_on)) : null, t.owner ? chip("👤 " + t.owner) : null),
       t.last_mail ? h("div", {class: "s"}, "✉ " + t.last_mail.who + " · " + t.last_mail.subject) : null),
     h("div", {class: "s", style: "text-align:right;flex:none"}, t.ongoing ? "상시" : (t.age != null ? t.age + "일" : "")))));
 }
@@ -374,7 +383,7 @@ V.topic = (id) => {
   if (!t) return [h("p", {}, "없는 토픽이에요 (닫혔거나 목록에서 빠졌어요)"), h("a", {href: "#topics"}, "← 목록")];
   const out = [h("a", {href: "#topics"}, "← 토픽"), h("h2", {style: "color:var(--ink);font-size:18px;margin:6px 0"}, t.title),
     h("div", {}, pchip(t.project_short, t.project_color), chip(STATE[t.state] || t.state, t.state === "mine" ? "hot" : ""), (t.tags || []).map(x => chip("#" + x)),
-      t.waiting_on && t.waiting_on.length ? chip("⏳ " + t.waiting_on.join(", ")) : null, t.owner ? chip("👤 " + t.owner) : null,
+      waitNames(t.waiting_on) ? chip("⏳ " + waitNames(t.waiting_on)) : null, t.owner ? chip("👤 " + t.owner) : null,
       chip((t.ongoing ? "상시" : (t.age != null ? t.age + "일째" : "")) + " · 메일 " + t.mails)), topicActions(t)];
   if (t.summary) out.push(h("h2", {}, "현재 상황"), h("div", {class: "card sum"}, t.summary));
   const pt = pendBy("task_add").filter(p => +p.op.topic_id === t.id);
@@ -458,7 +467,7 @@ V.person = (id) => {
   if (p.kr) rows.push(h("div", {class: "card"}, "🇰🇷 " + p.kr, " ", h("a", {class: "btn", href: "tel:" + p.kr.replace(/[^+\d]/g, "")}, "📞"), " ", h("a", {class: "btn", href: "sms:" + p.kr.replace(/[^+\d]/g, "")}, "💬")));
   if (tg) rows.push(h("div", {class: "card"}, "텔레그램 @" + p.tg.replace(/^@/, ""), " ", h("a", {class: "btn", href: tg}, "✈ 열기")));
   if (p.email) rows.push(h("div", {class: "card"}, p.email, " ", h("a", {class: "btn", href: "mailto:" + p.email}, "✉")));
-  const topics = D.topics.filter(t => (t.people || []).some(x => x.id === p.id) || (t.waiting_on || []).includes(p.nick));
+  const topics = D.topics.filter(t => (t.people || []).some(x => x.id === p.id) || (t.waiting_on || []).some(x => (x && typeof x === "object" && x.id === p.id) || wName(x) === p.nick));
   return [h("a", {href: "#people"}, "← 사람"), h("h2", {style: "color:var(--ink);font-size:18px;margin:6px 0"}, p.nick + (p.is_me ? " (나)" : "")),
     h("div", {}, chip(p.internal ? "내부" : "외부", p.internal ? "int" : "ext"), p.company ? chip(p.company) : null, p.team ? chip(p.team) : null, p.title ? chip(p.title) : null),
     ...rows, topics.length ? h("h2", {}, "관련 토픽 (" + topics.length + ")") : null, ...topics.slice(0, 30).map(topicRow)];
