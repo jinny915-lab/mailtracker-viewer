@@ -44,7 +44,8 @@ input[type=search],input[type=password],input[type=text]{width:100%;padding:10px
 .bub.note{max-width:100%;background:var(--amber);border:1px dashed #d8c36a}
 .bub.mid{max-width:100%;background:none;text-align:center;color:var(--sub);font-size:12px;padding:2px}
 .bub .h{font-size:11.5px;color:var(--sub)}
-.bub .pv{font-size:12.5px;color:var(--sub);margin-top:2px}
+.bub .pv{font-size:12.5px;color:var(--sub);margin-top:2px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
+.bub .pv.open{display:block;-webkit-line-clamp:unset}
 .sum{white-space:pre-wrap;word-break:break-word}
 .lock{max-width:420px;margin:18vh auto 0;padding:0 20px;text-align:center}
 .lock h1{font-size:20px}.err{color:var(--red);min-height:1.4em;font-size:13px}
@@ -389,7 +390,7 @@ V.topic = (id) => {
   let lastD = "";
   for (const e of t.timeline || []) {
     if (e.d !== lastD) { lastD = e.d; out.push(h("div", {class: "bub mid"}, e.d)); }
-    if (e.k === "mail") out.push(h("div", {class: "bub " + (e.dir === "out" ? "out" : "")}, h("div", {class: "h"}, "✉ " + e.who + " " + e.t), e.text, e.pv ? h("div", {class: "pv"}, e.pv) : null));
+    if (e.k === "mail") out.push(h("div", {class: "bub " + (e.dir === "out" ? "out" : "")}, h("div", {class: "h"}, "✉ " + e.who + " " + e.t), e.text, e.pv ? h("div", {class: "pv", onclick: ev => ev.currentTarget.classList.toggle("open")}, e.pv) : null));
     else if (e.k === "note" || e.k === "import") out.push(h("div", {class: "bub note"}, h("div", {class: "h"}, "✎ " + e.t), e.text));
     else out.push(h("div", {class: "bub mid"}, e.text));
   }
